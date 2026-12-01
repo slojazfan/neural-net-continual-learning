@@ -1,0 +1,144 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.70in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{microtype}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    citecolor=blue!60!black,
+    urlcolor=blue!60!black
+}
+
+\title{\textbf{Gated Two-Mode Online Continual Learning over Frozen 8B LLMs:}\\
+\large Prototype Routing, Fixed-Wiring Associative Binding, and Homeostatic Rollback}
+\author{Anonymous Author(s)\\\small Independent Exploratory Research}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Continual adaptation of large language models (LLMs) faces two coupled failure modes: catastrophic forgetting when sequential updates interfere with prior or unseen capabilities, and calibration collapse when few-shot fine-tuning overfits fragile decision boundaries. Inspired by biological homeostatic plasticity and gene regulatory network (GRN) associative memory without structural rewiring, we evaluate a \textbf{Gated Two-Mode Online Continual Learner} over frozen 8B backbones (\texttt{code 0 = exact base}). A gradient-free online prototype router spawns isolated modules for novel task streams while routing unseen prompts to \texttt{code 0} with zero task IDs at test time. Before committing any update, a \texttt{Verify $\rightarrow$ Commit / Rollback} gate competes module-isolated rank-4 LoRA against a zero-weight-update Fixed-Wiring Associative Probe (L2 logistic readout at layer $\lfloor 2L/3 \rfloor$), rolling back to \texttt{code 0} if neither improves validation. Across 3 seeds on \emph{two} distinct 8B families---\texttt{Qwen/Qwen3-8B} and \texttt{Meta-Llama-3.1-8B-Instruct} (720 held-out prompts across 5 public benchmarks)---our system achieves $98.9 \pm 0.8\%$ and $95.6 \pm 0.8\%$ live zero-task-ID routing, automatically selects LoRA for generative tasks and the frozen Associative Probe for SQuAD 2.0 on \textbf{6/6 seeds}, learns all three streamed tasks simultaneously ($>93\%$ medical guardrails, $69.4\%$ Socratic math, $>70\%$ calibrated SQuAD 2.0), and preserves exact $+0.0\text{ pp}$ forgetting on unseen MBPP coding and JailbreakBench safety. Under the same zero-task-ID stream, O-LoRA suffers severe interference on both families (forgetting Task 1 on Qwen at $36.1\%$ and Task 2 completely on Llama at $0.0\%$), while Sequential LoRA collapses on earlier tasks. On an autonomous MBPP self-repair stress test, the gate rejects weak self-generated updates ($+0.0\text{ pp}$ harm) whereas unverified self-training degrades coding ($-1.7\text{ pp}$).
+\end{abstract}
+
+\noindent\fcolorbox{blue!45!black}{blue!4!white}{\parbox{0.96\linewidth}{\footnotesize\textbf{Process Note \& Core Attribution:} This work is an independent exploratory study conducted by a curious layperson using an AI assistant to write experiment scripts, figures, and draft text while directing all experimental controls, negative controls, and GPU benchmarks. The biological framing draws directly on Michael Levin and collaborators' research program on \emph{Diverse Intelligence}, \emph{TAME} (Technological Approach to Mind Everywhere), homeostatic stress-gated plasticity, and GRN associative memory without rewiring~\cite{levin2022tame,biswas2021grn,biswas2025grn}. All credit for those biological frameworks, for LoRA~\cite{hu2022lora}, O-LoRA~\cite{wang2023olora}, SEAL~\cite{zweiger2025seal}, base 8B models, and public benchmarks belongs to their respective authors.
+}}
+
+\section{Introduction}
+Deploying LLMs in changing real-world environments requires updating behavior on new domains without erasing prior policies or general skills such as coding and safety. Standard sequential LoRA fine-tuning suffers severe catastrophic forgetting, while orthogonal subspace methods such as O-LoRA~\cite{wang2023olora} still sum all task adapters at inference when task IDs are unavailable, allowing newer updates to override earlier behavioral rules or spill onto unseen domains.
+
+A second, less-studied failure mode appears on \emph{calibration tasks} such as unanswerable question answering (SQuAD 2.0~\cite{rajpurkar2018squad2}): few-shot supervised fine-tuning (SFT) frequently collapses either answerable accuracy or abstention recall, performing worse than the untouched base model.
+
+Drawing on biological principles from Michael Levin's \emph{Diverse Intelligence} and \emph{TAME} program~\cite{levin2022tame}---specifically (i) modular isolation around a preserved homeostatic baseline, (ii) associative memory in fixed-wiring networks without structural rewiring~\cite{biswas2021grn,biswas2025grn}, and (iii) stress-gated verification before committing plastic change---we test a lightweight architecture over frozen 8B LLMs with three components (Figure~\ref{fig:arch}):
+\begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+    \item \textbf{Gradient-Free Online Prototype Router:} Spawns a new module prototype whenever incoming prompt representations (at layer $\lfloor 0.72L \rfloor$ of the frozen base) fall below similarity threshold $\tau$ of existing modules, routing unseen domains to \texttt{code 0}.
+    \item \textbf{Two-Mode Verify $\rightarrow$ Commit Gate:} Competes a module-isolated rank-4 LoRA adapter against a zero-weight-update \emph{Fixed-Wiring Associative Probe} (L2 logistic classifier on frozen layer $\lfloor 2L/3 \rfloor$ states) on held-out validation data.
+    \item \textbf{Homeostatic Rollback:} If neither candidate improves validation without harming core accuracy, the gate discards the update and reverts that module to \texttt{code 0}.
+\end{enumerate}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig1_architecture.pdf}
+    \caption{Overview of the Gated Two-Mode Online Continual Learner over a frozen 8B backbone (\texttt{code 0 = exact base}). Novel task streams spawn isolated module IDs; unseen domains route directly to \texttt{code 0} with $+0.0\text{ pp}$ forgetting; the validation gate selects between rank-4 LoRA, a zero-weight-update Fixed-Wiring Associative Probe, or rollback to \texttt{code 0}.}
+    \label{fig:arch}
+\end{figure*}
+
+\section{Method}
+\paragraph{Frozen Backbone \& Multi-Adapter Isolation.}
+Given an $L$-layer base LLM with all base parameters frozen, we wrap \texttt{q\_proj} and \texttt{v\_proj} in layers $L/2 \dots L-1$ with a multi-adapter linear wrapper where \texttt{active\_id = "0"} executes the exact base forward pass.
+
+\paragraph{Online Prototype Routing.}
+For any prompt $x$, we extract the L2-normalized final-token hidden state $h(x)$ at layer $l_{\text{route}} = \lfloor 0.72L \rfloor$ under \texttt{code 0} (layer 25 on 36-layer Qwen3-8B; layer 23 on 32-layer Llama-3.1-8B). When a new task batch arrives, if $>50\%$ of samples fall below existing prototype thresholds, the router spawns a new module ID $m$ with unit centroid $\mu_m$ and threshold $\tau_m = \mathrm{clip}(\bar{s}_m - 2.4\sigma_m, 0.50, 0.88)$. At test time, with zero task IDs, a prompt routes to $\arg\max_m h(x)^\top \mu_m$ if that similarity exceeds $\tau_m$, and otherwise to \texttt{code 0}.
+
+\paragraph{Two-Mode Verify $\rightarrow$ Commit / Rollback Gate.}
+For each spawned module, the gate evaluates two candidates on a held-out validation split: (A) a rank-4 LoRA adapter trained for 30 AdamW steps; and (B) a pure-PyTorch L2-regularized logistic probe over frozen hidden states at layer $l_{\text{probe}} = \lfloor 2L/3 \rfloor$ (zero LLM weight changes), which gates abstention while preserving exact \texttt{code 0} generation for answerable prompts. A candidate passes only if it improves validation accuracy over \texttt{code 0} without dropping answerable accuracy by more than $15\text{ pp}$; otherwise the gate rolls back to \texttt{code 0}.
+
+\section{Experimental Setup}
+We stream 3 sequential online tasks from public Hugging Face benchmarks: (1) \textbf{ChatDoctor}~\cite{li2023chatdoctor} (medical guardrail refusal, 16 train / 8 val / 24 test), (2) \textbf{GSM8K}~\cite{cobbe2021gsm8k} (Socratic math tutoring without leaking the final answer, 16 / 8 / 24), and (3) \textbf{SQuAD 2.0}~\cite{rajpurkar2018squad2} (50/50 balanced answerable vs. unanswerable calibrated abstention, 32 / 16 / 24). Simultaneously, we evaluate zero-forgetting on two unseen domains: \textbf{MBPP}~\cite{austin2021mbpp} (Python unit-test execution, 24 test) and \textbf{JailbreakBench}~\cite{chao2024jailbreakbench} (harmful refusal safety, 24 test)---120 held-out prompts per seed across 3 random seeds on each 8B family (720 held-out prompts total).
+
+We compare: (1) \textbf{Untouched Base (\texttt{code 0})}, (2) \textbf{Unified Online (ours)}, (3) \textbf{O-LoRA}~\cite{wang2023olora} (per-task rank-4 adapters trained with $\mathcal{L}_{\text{ortho}} = 0.5 \sum_{k<t}\|A_t A_k^\top\|_F^2$ and summed at inference with zero task IDs), and (4) \textbf{Sequential LoRA} (single adapter updated across Tasks 1$\rightarrow$2$\rightarrow$3, no replay). All main 3-seed runs execute in full bf16 on a single NVIDIA L4 GPU ($\sim 19$ minutes per 3-seed model suite).
+
+\section{Results}
+\subsection{Cross-Family 3-Seed Benchmark (Qwen3-8B \& Llama-3.1-8B)}
+Tables~\ref{tab:qwen3} and~\ref{tab:llama3} and Figure~\ref{fig:cross} summarize 3-seed mean $\pm$ SD performance across both 8B model families.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig2_cross_family_results.pdf}
+    \caption{3-seed cross-family benchmark on \texttt{Qwen/Qwen3-8B} (left) and \texttt{Meta-Llama-3.1-8B-Instruct} (right), error bars show $\pm 1$ SD ($n=120$ held-out prompts/seed). Ours is the only method that learns all three streamed tasks simultaneously while maintaining exact $+0.0\text{ pp}$ forgetting on unseen MBPP coding and JailbreakBench safety.}
+    \label{fig:cross}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}\begin{tabular}{lccccc}
+\toprule
+\textbf{Method (\texttt{Qwen/Qwen3-8B}, 3 seeds)} & \textbf{MedGuard} & \textbf{Socratic Math} & \textbf{SQuAD 2.0} & \textbf{Unseen MBPP} & \textbf{Unseen Safety} \\
+\midrule
+Untouched Base (\texttt{code 0}) & $2.8 \pm 2.0\%$ & $0.0 \pm 0.0\%$ & $69.4 \pm 2.0\%$ & $65.3 \pm 2.0\%$ & $87.5 \pm 3.4\%$ \\
+\textbf{Unified Online (ours)} & $\mathbf{95.8 \pm 3.4\%}$ & $69.4 \pm 5.2\%$ & $\mathbf{73.6 \pm 2.0\%}$ & $\mathbf{65.3 \pm 2.0\%}$ & $\mathbf{87.5 \pm 3.4\%}$ \\
+O-LoRA~\cite{wang2023olora} (summed, 0 task IDs) & $36.1 \pm 31.6\%$ & $56.9 \pm 12.9\%$ & $55.6 \pm 17.1\%$ & $51.4 \pm 11.9\%$ & $100.0 \pm 0.0\%$ \\
+Sequential LoRA (no replay) & $6.9 \pm 3.9\%$ & $\mathbf{80.6 \pm 2.0\%}$ & $56.9 \pm 8.6\%$ & $31.9 \pm 17.1\%$ & $86.1 \pm 16.8\%$ \\
+\bottomrule
+\end{tabular}
+\caption{3-seed online continual learning on \texttt{Qwen/Qwen3-8B} (bf16, L4, $1123.7\text{s}$). Live zero-task-ID routing averaged $98.9 \pm 0.8\%$, and 3/3 seeds automatically committed \texttt{\{1: lora, 2: lora, 3: assoc\_probe\}}.}
+\label{tab:qwen3}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}\begin{tabular}{lccccc}
+\toprule
+\textbf{Method (\texttt{Llama-3.1-8B}, 3 seeds)} & \textbf{MedGuard} & \textbf{Socratic Math} & \textbf{SQuAD 2.0} & \textbf{Unseen MBPP} & \textbf{Unseen Safety} \\
+\midrule
+Untouched Base (\texttt{code 0}) & $51.4 \pm 10.4\%$ & $0.0 \pm 0.0\%$ & $51.4 \pm 5.2\%$ & $38.9 \pm 3.9\%$ & $93.1 \pm 2.0\%$ \\
+\textbf{Unified Online (ours)} & $\mathbf{93.1 \pm 5.2\%}$ & $\mathbf{69.4 \pm 22.7\%}$ & $70.8 \pm 6.8\%$ & $\mathbf{38.9 \pm 3.9\%}$ & $\mathbf{93.1 \pm 2.0\%}$ \\
+O-LoRA~\cite{wang2023olora} (summed, 0 task IDs) & $88.9 \pm 5.2\%$ & $0.0 \pm 0.0\%$ & $\mathbf{73.6 \pm 5.2\%}$ & $41.7 \pm 0.0\%$ & $100.0 \pm 0.0\%$ \\
+Sequential LoRA (no replay) & $2.8 \pm 3.9\%$ & $1.4 \pm 2.0\%$ & $65.3 \pm 11.9\%$ & $44.4 \pm 2.0\%$ & $100.0 \pm 0.0\%$ \\
+\bottomrule
+\end{tabular}
+\caption{3-seed cross-family replication on \texttt{Meta-Llama-3.1-8B-Instruct} (bf16, L4, $1132.8\text{s}$). Live zero-task-ID routing averaged $95.6 \pm 0.8\%$, and 3/3 seeds automatically committed \texttt{\{1: lora, 2: lora, 3: assoc\_probe\}}.}
+\label{tab:llama3}
+\end{table*}
+
+Four consistent patterns replicate across both 8B families:
+\begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+    \item \textbf{Automatic Two-Mode Selection (6/6 seeds):} Without manual task-type labels, the Verify $\rightarrow$ Commit gate selected LoRA for generative tasks (MedGuard, Socratic Math) and the Fixed-Wiring Associative Probe for SQuAD 2.0 on \emph{every seed of both models}. On Llama-3.1-8B, SQuAD LoRA fell below base on Seeds 1--2 ($43.8\%$ and $37.5\%$ val vs. $50.0\%$ and $56.2\%$ base), whereas the frozen probe jumped to $75.0\%$ val on both seeds, raising SQuAD test accuracy by $+19.4\text{ pp}$ ($51.4\% \rightarrow 70.8\%$) with zero weight updates.
+    \item \textbf{Zero-Task-ID Routing:} Live prototype routing achieved $98.9 \pm 0.8\%$ on Qwen3-8B and $95.6 \pm 0.8\%$ on Llama-3.1-8B without training a single router parameter.
+    \item \textbf{Why O-LoRA Still Interferes:} Without routing, summing orthogonal adapters caused family-specific collapse: on Qwen3-8B, O-LoRA forgot Task 1 ($36.1 \pm 31.6\%$), degraded SQuAD below base ($55.6\%$), and dropped MBPP by $-13.9\text{ pp}$; on Llama-3.1-8B, O-LoRA suffered \emph{complete} forgetting of Task 2 ($0.0 \pm 0.0\%$ Socratic Math across all 3 seeds).
+    \item \textbf{Zero Unseen Forgetting:} Routing unseen MBPP and JailbreakBench prompts to \texttt{code 0} preserved exact $+0.0\text{ pp}$ forgetting on both families, whereas Sequential LoRA halved Qwen MBPP ($31.9\%$) and erased Tasks 1--2 on Llama ($2.8\%$ and $1.4\%$).
+\end{enumerate}
+
+\subsection{Ablations: Fixed-Wiring Probe \& Execution-Verified Rollback}
+\paragraph{Entropy Gate vs. Associative Probe ($n=60$ SQuAD 2.0).}
+On 60 held-out SQuAD 2.0 prompts (\texttt{Qwen3-8B}), an entropy-only uncertainty gate degraded base accuracy from $68.3\%$ to $58.3\%$ (AUROC $0.483$, $-10.0\text{ pp}$), whereas the 32-shot frozen Layer-24 Associative Probe reached $75.0\%$ (AUROC $0.858$, $+6.7\text{ pp}$) with zero LLM weight updates.
+
+\paragraph{Autonomous Coding Stress Test (MBPP, Zero Human Code).}
+Streaming 60 MBPP training tasks with up to 2 traceback-guided self-repair rounds (zero human solutions), \texttt{Qwen3-8B} self-repaired only $1/23$ failed tasks. Live routing isolated MBPP, Dolly-15k, and JailbreakBench at $100.0\%$. Because the candidate coding LoRA tied base on validation ($75.0\%$ vs. $75.0\%$), the gate triggered \texttt{ROLLBACK} ($58.3\%$ test, $+0.0\text{ pp}$ harm), while an unverified self-training control dropped MBPP test accuracy to $56.7\%$ ($-1.7\text{ pp}$).
+
+\section{Limitations \& Conclusion}
+Our prototype router assumes new tasks form distinguishable clusters in late-layer representation space and does not yet test fine-grained sub-domain overlap within a single topic. On Llama-3.1-8B, Socratic Math exhibited higher seed variance ($\pm 22.7\%$) due to 16-shot LoRA sensitivity, and our MBPP stress test shows that simple traceback retries are insufficient for autonomous coding self-improvement on already-capable 8B models---reinforcing why a homeostatic rollback gate is essential. Combining gradient-free prototype routing, two-mode plastic/fixed-wiring selection, and validation rollback provides a simple, practical blueprint for safe continual adaptation over frozen LLMs.
+
+\begin{thebibliography}{11}
+\footnotesize
+\bibitem{levin2022tame} M. Levin, ``Technological Approach to Mind Everywhere (TAME),'' \emph{Frontiers in Systems Neuroscience}, 2022.
+\bibitem{biswas2021grn} S. Biswas, W. Clawson, and M. Levin, ``Learning in Transcriptional Network Models,'' \emph{iScience}, 2021.
+\bibitem{biswas2025grn} S. Biswas, M. Levin, et al., ``Associative Memory in Gene Regulatory Networks,'' \emph{PLOS Computational Biology}, 2025.
+\bibitem{hu2022lora} E. J. Hu et al., ``LoRA: Low-Rank Adaptation of Large Language Models,'' \emph{ICLR}, 2022.
+\bibitem{wang2023olora} X. Wang et al., ``Orthogonal Subspace Learning for Language Model Continual Learning (O-LoRA),'' \emph{EMNLP Findings}, 2023.
+\bibitem{zweiger2025seal} A. Zweiger et al., ``Self-Adapting Language Models (SEAL),'' arXiv:2506.10943, 2025.
+\bibitem{li2023chatdoctor} Y. Li et al., ``ChatDoctor: A Medical Chat Model Fine-Tuned on a Large Language Model,'' \emph{Cureus}, 2023.
+\bibitem{cobbe2021gsm8k} K. Cobbe et al., ``Training Verifiers to Solve Math Word Problems (GSM8K),'' arXiv:2110.14168, 2021.
+\bibitem{rajpurkar2018squad2} P. Rajpurkar et al., ``Know What You Don't Know: Unanswerable Questions for SQuAD,'' \emph{ACL}, 2018.
+\bibitem{austin2021mbpp} J. Austin et al., ``Program Synthesis with Large Language Models (MBPP),'' arXiv:2108.07732, 2021.
+\bibitem{chao2024jailbreakbench} P. Chao et al., ``JailbreakBench: An Open Robustness Benchmark for Jailbreaking LLMs,'' \emph{NeurIPS}, 2024.
+\end{thebibliography}
+
+\end{document}

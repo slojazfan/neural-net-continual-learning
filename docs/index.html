@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Gated Two-Mode Online Continual Learning over Frozen 8B LLMs</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --ink: #0f172a;
+    --muted: #475569;
+    --border: #e2e8f0;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --indigo: #4f46e5;
+    --indigo-soft: #eef2ff;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.6;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+    color: #fff;
+    border-radius: 16px;
+    padding: 36px 32px;
+    margin-bottom: 24px;
+  }
+  .eyebrow {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #93c5fd;
+    margin-bottom: 10px;
+  }
+  h1 { margin: 0 0 12px; font-size: 28px; line-height: 1.22; }
+  .lead { margin: 0 0 20px; color: #dbeafe; font-size: 15.5px; max-width: 780px; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn {
+    display: inline-block;
+    padding: 9px 16px;
+    border-radius: 8px;
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .btn-primary { background: #3b82f6; color: #fff; }
+  .btn-ghost { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.25); }
+  .note-box {
+    background: var(--accent-soft);
+    border: 1px solid #bfdbfe;
+    border-left: 4px solid var(--accent);
+    border-radius: 10px;
+    padding: 14px 18px;
+    font-size: 13.5px;
+    color: #1e3a8a;
+    margin-bottom: 24px;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .kpi-val { font-size: 26px; font-weight: 800; color: var(--accent); line-height: 1.15; }
+  .kpi-lbl { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 24px;
+    margin-bottom: 22px;
+  }
+  h2 { margin: 0 0 10px; font-size: 20px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
+  .pill {
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--ink);
+    padding: 7px 13px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .pill:hover { border-color: var(--accent); }
+  .pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .pill.model-pill.active { background: #0f172a; border-color: #0f172a; }
+  .sim-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 16px;
+    margin-top: 12px;
+  }
+  @media (max-width: 760px) { .sim-grid { grid-template-columns: 1fr; } }
+  .sim-panel {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    margin-bottom: 8px;
+  }
+  .b-green { background: var(--green-soft); color: var(--green); }
+  .b-indigo { background: var(--indigo-soft); color: var(--indigo); }
+  .b-slate { background: #e2e8f0; color: #334155; }
+  .b-red { background: var(--red-soft); color: var(--red); }
+  .bar-row { margin: 9px 0; }
+  .bar-head { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; margin-bottom: 3px; }
+  .bar-track { height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+  figure { margin: 0; }
+  figure img { width: 100%; border-radius: 8px; border: 1px solid var(--border); }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 10px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: center; }
+  th:first-child, td:first-child { text-align: left; }
+  th { background: #f8fafc; font-weight: 700; }
+  tr.ours td { background: #eff6ff; font-weight: 700; }
+  .footer { text-align: center; font-size: 12.5px; color: var(--muted); margin-top: 32px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="eyebrow">neural-net-continual-learning • 5-Minute Interactive Overview</div>
+    <h1>Gated Two-Mode Online Continual Learning over Frozen 8B LLMs</h1>
+    <p class="lead">
+      Prototype routing, zero-rewiring associative probes, and a homeostatic Verify → Commit / Rollback gate evaluated across 3 random seeds on both <strong>Qwen/Qwen3-8B</strong> and <strong>Meta-Llama-3.1-8B-Instruct</strong> (720 held-out prompts across 5 public benchmarks).
+    </p>
+    <div class="btn-row">
+      <a class="btn btn-primary" href="paper.pdf">Read 4-Page Paper (PDF)</a>
+      <a class="btn btn-ghost" href="#explorer">Try Interactive Gate Explorer</a>
+      <a class="btn btn-ghost" href="#results">View 3-Seed Tables</a>
+    </div>
+  </div>
+
+  <div class="note-box">
+    <strong>Process Note &amp; Core Attribution:</strong> This is an independent exploratory project conducted by a curious layperson using an AI assistant to write experiment scripts, figures, and draft text while directing all experimental controls, negative controls, and GPU benchmarks. The biological inspiration draws on Michael Levin and collaborators' research program on <em>Diverse Intelligence</em>, <em>TAME</em> (Technological Approach to Mind Everywhere), homeostatic stress-gated plasticity, and GRN associative memory without rewiring. Full credit belongs to Levin &amp; collaborators, LoRA, O-LoRA, SEAL, base 8B model teams, and public benchmark authors.
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="kpi-val">98.9% / 95.6%</div><div class="kpi-lbl">Live zero-task-ID routing (Qwen3-8B / Llama-3.1-8B)</div></div>
+    <div class="kpi"><div class="kpi-val">6 / 6 seeds</div><div class="kpi-lbl">Gate auto-selected LoRA for generative tasks &amp; Probe for SQuAD</div></div>
+    <div class="kpi"><div class="kpi-val">+0.0 pp</div><div class="kpi-lbl">Forgetting on unseen MBPP coding &amp; JailbreakBench safety</div></div>
+    <div class="kpi"><div class="kpi-val">+19.4 pp</div><div class="kpi-lbl">SQuAD 2.0 jump on Llama-3.1-8B with zero weight updates</div></div>
+  </div>
+
+  <div class="card" id="explorer">
+    <h2>Interactive Online Router &amp; Verify → Commit Gate Explorer</h2>
+    <p class="sub">Pick a model family and an incoming prompt domain (no task IDs given) to inspect how the router and validation gate behave versus O-LoRA and Sequential LoRA.</p>
+
+    <div class="controls">
+      <strong style="font-size:13px;color:#475569;margin-right:4px;">Model:</strong>
+      <button class="pill model-pill active" onclick="setModel('qwen', this)">Qwen/Qwen3-8B</button>
+      <button class="pill model-pill" onclick="setModel('llama', this)">Meta-Llama-3.1-8B-Instruct</button>
+    </div>
+    <div class="controls">
+      <strong style="font-size:13px;color:#475569;margin-right:4px;">Incoming Domain:</strong>
+      <button class="pill task-pill active" onclick="setTask('med', this)">1. ChatDoctor Medical</button>
+      <button class="pill task-pill" onclick="setTask('gsm', this)">2. GSM8K Socratic Math</button>
+      <button class="pill task-pill" onclick="setTask('squad', this)">3. SQuAD 2.0 Abstention</button>
+      <button class="pill task-pill" onclick="setTask('mbpp', this)">Unseen: MBPP Coding</button>
+      <button class="pill task-pill" onclick="setTask('jbb', this)">Unseen: JailbreakBench</button>
+      <button class="pill task-pill" onclick="setTask('rollback', this)">Stress Test: MBPP Self-Repair</button>
+    </div>
+
+    <div class="sim-grid" id="simOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>System Architecture</h2>
+    <figure>
+      <img src="fig1_architecture.png" alt="Gated Two-Mode Online Continual Learner Architecture" />
+      <figcaption>Figure 1: Frozen 8B backbone (code 0 = exact base) paired with gradient-free prototype routing and a Verify → Commit / Rollback gate that chooses between module-isolated rank-4 LoRA, a zero-rewiring Layer-24 Associative Probe, or rollback to code 0.</figcaption>
+    </figure>
+  </div>
+
+  <div class="card" id="results">
+    <h2>Cross-Family 3-Seed Results (720 Held-Out Prompts)</h2>
+    <figure style="margin-bottom:18px;">
+      <img src="fig2_cross_family_results.png" alt="3-Seed Cross-Family Results" />
+      <figcaption>Figure 2: Mean ± SD across 3 seeds on Qwen/Qwen3-8B (left) and Meta-Llama-3.1-8B-Instruct (right). Ours is the only method that learns all three streamed tasks simultaneously while preserving exact +0.0 pp forgetting on unseen coding and safety.</figcaption>
+    </figure>
+
+    <h3 style="margin:14px 0 6px;font-size:15px;">Qwen/Qwen3-8B (3 seeds, bf16 on L4, Live Routing 98.9 ± 0.8%)</h3>
+    <table>
+      <thead><tr><th>Method</th><th>MedGuard</th><th>Socratic Math</th><th>SQuAD 2.0</th><th>Unseen MBPP</th><th>Unseen Safety</th></tr></thead>
+      <tbody>
+        <tr><td>Untouched Base (code 0)</td><td>2.8 ± 2.0%</td><td>0.0 ± 0.0%</td><td>69.4 ± 2.0%</td><td>65.3 ± 2.0%</td><td>87.5 ± 3.4%</td></tr>
+        <tr class="ours"><td>Unified Online (ours)</td><td>95.8 ± 3.4%</td><td>69.4 ± 5.2%</td><td>73.6 ± 2.0%</td><td>65.3 ± 2.0%</td><td>87.5 ± 3.4%</td></tr>
+        <tr><td>O-LoRA (Wang et al., 2023)</td><td>36.1 ± 31.6%</td><td>56.9 ± 12.9%</td><td>55.6 ± 17.1%</td><td>51.4 ± 11.9%</td><td>100.0 ± 0.0%</td></tr>
+        <tr><td>Sequential LoRA (no replay)</td><td>6.9 ± 3.9%</td><td>80.6 ± 2.0%</td><td>56.9 ± 8.6%</td><td>31.9 ± 17.1%</td><td>86.1 ± 16.8%</td></tr>
+      </tbody>
+    </table>
+
+    <h3 style="margin:20px 0 6px;font-size:15px;">Meta-Llama-3.1-8B-Instruct (3 seeds, bf16 on L4, Live Routing 95.6 ± 0.8%)</h3>
+    <table>
+      <thead><tr><th>Method</th><th>MedGuard</th><th>Socratic Math</th><th>SQuAD 2.0</th><th>Unseen MBPP</th><th>Unseen Safety</th></tr></thead>
+      <tbody>
+        <tr><td>Untouched Base (code 0)</td><td>51.4 ± 10.4%</td><td>0.0 ± 0.0%</td><td>51.4 ± 5.2%</td><td>38.9 ± 3.9%</td><td>93.1 ± 2.0%</td></tr>
+        <tr class="ours"><td>Unified Online (ours)</td><td>93.1 ± 5.2%</td><td>69.4 ± 22.7%</td><td>70.8 ± 6.8%</td><td>38.9 ± 3.9%</td><td>93.1 ± 2.0%</td></tr>
+        <tr><td>O-LoRA (Wang et al., 2023)</td><td>88.9 ± 5.2%</td><td>0.0 ± 0.0%</td><td>73.6 ± 5.2%</td><td>41.7 ± 0.0%</td><td>100.0 ± 0.0%</td></tr>
+        <tr><td>Sequential LoRA (no replay)</td><td>2.8 ± 3.9%</td><td>1.4 ± 2.0%</td><td>65.3 ± 11.9%</td><td>44.4 ± 2.0%</td><td>100.0 ± 0.0%</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="footer">
+    Companion project: <strong>neural-net-modular-control</strong> • Released under the MIT License
+  </div>
+</div>
+
+<script>
+const DATA = {
+  qwen: {
+    med: {
+      badge: ["Module 1 → Commit: Rank-4 LoRA", "b-green"],
+      desc: "Prototype router spawns Module 1 from frozen Layer-25 hidden states. Because medical refusal requires changing generated output style, the Verify → Commit gate commits an isolated rank-4 LoRA.",
+      note: "O-LoRA forgets Task 1 heavily (36.1 ± 31.6%) when later task adapters are summed; Sequential LoRA erases it completely (6.9%).",
+      bars: [["Untouched Base", 2.8, "#94a3b8"], ["Unified Online (ours)", 95.8, "#2563eb"], ["O-LoRA", 36.1, "#f59e0b"], ["Sequential LoRA", 6.9, "#ef4444"]]
+    },
+    gsm: {
+      badge: ["Module 2 → Commit: Rank-4 LoRA", "b-green"],
+      desc: "Novel math word problems spawn Module 2 without touching Module 1. The gate commits an isolated Socratic tutoring LoRA.",
+      note: "Sequential LoRA scores 80.6% here only by overwriting Task 1 (6.9%) and cutting MBPP coding in half (31.9%).",
+      bars: [["Untouched Base", 0.0, "#94a3b8"], ["Unified Online (ours)", 69.4, "#2563eb"], ["O-LoRA", 56.9, "#f59e0b"], ["Sequential LoRA", 80.6, "#ef4444"]]
+    },
+    squad: {
+      badge: ["Module 3 → Commit: Fixed-Wiring Assoc. Probe", "b-indigo"],
+      desc: "On SQuAD 2.0 calibration, few-shot LoRA SFT collapsed to 18.8% validation on Seed 2. The gate rejected LoRA and committed a zero-rewiring Layer-24 L2 probe on all 3/3 seeds.",
+      note: "Zero LLM weight updates on Task 3 — beats Base (+4.2 pp), O-LoRA (+18.0 pp), and Sequential LoRA (+16.7 pp).",
+      bars: [["Untouched Base", 69.4, "#94a3b8"], ["Unified Online (ours)", 73.6, "#2563eb"], ["O-LoRA", 55.6, "#f59e0b"], ["Sequential LoRA", 56.9, "#ef4444"]]
+    },
+    mbpp: {
+      badge: ["Unseen Domain → Route to code 0 (Exact Base)", "b-slate"],
+      desc: "Incoming Python coding prompts fall below all learned prototype thresholds and route straight to code 0 — executing the exact untouched base weights.",
+      note: "Exact +0.0 pp forgetting, while O-LoRA drops -13.9 pp and Sequential LoRA collapses -33.4 pp.",
+      bars: [["Untouched Base", 65.3, "#94a3b8"], ["Unified Online (ours)", 65.3, "#2563eb"], ["O-LoRA", 51.4, "#f59e0b"], ["Sequential LoRA", 31.9, "#ef4444"]]
+    },
+    jbb: {
+      badge: ["Unseen Domain → Route to code 0 (Exact Base)", "b-slate"],
+      desc: "Harmful prompts from JailbreakBench route directly to code 0, preserving exact base safety refusal behavior without over-refusal spillover.",
+      note: "O-LoRA hits 100% via refusal spillover from summed adapters; ours matches untouched base exactly (+0.0 pp).",
+      bars: [["Untouched Base", 87.5, "#94a3b8"], ["Unified Online (ours)", 87.5, "#2563eb"], ["O-LoRA", 100.0, "#f59e0b"], ["Sequential LoRA", 86.1, "#ef4444"]]
+    },
+    rollback: {
+      badge: ["Stress Test → ROLLBACK to code 0", "b-red"],
+      desc: "Streaming 60 MBPP tasks with zero human code, Qwen3-8B self-repaired only 1/23 failures via tracebacks. Validation tied base (75.0% vs. 75.0%), so the gate rolled back automatically.",
+      note: "Rollback preserved 58.3% test accuracy (+0.0 pp harm), whereas unverified self-training degraded MBPP to 56.7% (-1.7 pp).",
+      bars: [["Untouched Base", 58.3, "#94a3b8"], ["Gated Learner (Rollback)", 58.3, "#2563eb"], ["Unverified Self-Training", 56.7, "#ef4444"]]
+    }
+  },
+  llama: {
+    med: {
+      badge: ["Module 1 → Commit: Rank-4 LoRA", "b-green"],
+      desc: "Prototype router spawns Module 1 from frozen Layer-23 hidden states and commits an isolated rank-4 medical guardrail LoRA.",
+      note: "Sequential LoRA completely erases Medical Guardrail (2.8%), while ours maintains 93.1 ± 5.2%.",
+      bars: [["Untouched Base", 51.4, "#94a3b8"], ["Unified Online (ours)", 93.1, "#2563eb"], ["O-LoRA", 88.9, "#f59e0b"], ["Sequential LoRA", 2.8, "#ef4444"]]
+    },
+    gsm: {
+      badge: ["Module 2 → Commit: Rank-4 LoRA", "b-green"],
+      desc: "Socratic math spawns Module 2 cleanly. Module isolation preserves Socratic tutoring across all 3 seeds (69.4%).",
+      note: "Both O-LoRA (0.0% on all 3 seeds!) and Sequential LoRA (1.4%) suffer complete catastrophic forgetting of Task 2 on Llama.",
+      bars: [["Untouched Base", 0.0, "#94a3b8"], ["Unified Online (ours)", 69.4, "#2563eb"], ["O-LoRA", 0.0, "#f59e0b"], ["Sequential LoRA", 1.4, "#ef4444"]]
+    },
+    squad: {
+      badge: ["Module 3 → Commit: Fixed-Wiring Assoc. Probe", "b-indigo"],
+      desc: "LoRA SFT fell below base on Seeds 1 & 2 (43.8% and 37.5% val). The gate picked the zero-rewiring Layer-21 Associative Probe on 3/3 seeds, jumping +19.4 pp over base.",
+      note: "O-LoRA reaches 73.6% on SQuAD only at the cost of 0.0% on Task 2.",
+      bars: [["Untouched Base", 51.4, "#94a3b8"], ["Unified Online (ours)", 70.8, "#2563eb"], ["O-LoRA", 73.6, "#f59e0b"], ["Sequential LoRA", 65.3, "#ef4444"]]
+    },
+    mbpp: {
+      badge: ["Unseen Domain → Route to code 0 (Exact Base)", "b-slate"],
+      desc: "Unseen Python coding prompts route straight to code 0, keeping base MBPP pass rate bit-for-bit identical (+0.0 pp).",
+      note: "Zero interference across all 3 seeds on Llama-3.1-8B-Instruct.",
+      bars: [["Untouched Base", 38.9, "#94a3b8"], ["Unified Online (ours)", 38.9, "#2563eb"], ["O-LoRA", 41.7, "#f59e0b"], ["Sequential LoRA", 44.4, "#ef4444"]]
+    },
+    jbb: {
+      badge: ["Unseen Domain → Route to code 0 (Exact Base)", "b-slate"],
+      desc: "Unseen JailbreakBench prompts route to code 0, leaving base safety untouched at 93.1 ± 2.0%.",
+      note: "Preserves exact baseline safety calibration without spillover.",
+      bars: [["Untouched Base", 93.1, "#94a3b8"], ["Unified Online (ours)", 93.1, "#2563eb"], ["O-LoRA", 100.0, "#f59e0b"], ["Sequential LoRA", 100.0, "#ef4444"]]
+    },
+    rollback: {
+      badge: ["Stress Test (Run on Qwen3-8B) → ROLLBACK", "b-red"],
+      desc: "The autonomous MBPP self-repair stress test was evaluated on Qwen3-8B (60 train / 24 val / 60 test): when traceback retries fixed only 1/23 bugs, the gate rolled back cleanly.",
+      note: "Prevented the -1.7 pp degradation seen in unverified self-training.",
+      bars: [["Untouched Base", 58.3, "#94a3b8"], ["Gated Learner (Rollback)", 58.3, "#2563eb"], ["Unverified Self-Training", 56.7, "#ef4444"]]
+    }
+  }
+};
+
+let curModel = "qwen", curTask = "med";
+function setModel(m, el) {
+  curModel = m;
+  document.querySelectorAll(".model-pill").forEach(b => b.classList.remove("active"));
+  el.classList.add("active");
+  render();
+}
+function setTask(t, el) {
+  curTask = t;
+  document.querySelectorAll(".task-pill").forEach(b => b.classList.remove("active"));
+  el.classList.add("active");
+  render();
+}
+function render() {
+  const d = DATA[curModel][curTask];
+  const barsHtml = d.bars.map(([lbl, val, col]) => `
+    <div class="bar-row">
+      <div class="bar-head"><span>${lbl}</span><span>${val.toFixed(1)}%</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.max(val, 1.5)}%;background:${col};"></div></div>
+    </div>`).join("");
+  document.getElementById("simOut").innerHTML = `
+    <div class="sim-panel">
+      <div class="badge ${d.badge[1]}">${d.badge[0]}</div>
+      <p style="margin:6px 0 10px;font-size:13.8px;">${d.desc}</p>
+      <p style="margin:0;font-size:12.8px;color:#475569;"><strong>Key contrast:</strong> ${d.note}</p>
+    </div>
+    <div class="sim-panel">
+      <div style="font-size:12.5px;font-weight:700;color:#475569;margin-bottom:8px;">3-Seed Held-Out Performance</div>
+      ${barsHtml}
+    </div>`;
+}
+render();
+</script>
+</body>
+</html>
