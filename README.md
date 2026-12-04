@@ -57,6 +57,12 @@ python3 experiments/04_3seed_olora_benchmark.py --model Qwen/Qwen3-8B --seeds 0,
 python3 experiments/04_3seed_olora_benchmark.py --model unsloth/Meta-Llama-3.1-8B-Instruct --seeds 0,1,2 --n-test 24
 ```
 
+
+## Evaluation & Safety Notes
+
+- **Coarse domains & verifiers:** The 3-seed benchmarks stream three distinct domains (medical, math, SQuAD 2.0) and evaluate MedGuard and Socratic tutoring with regex verifiers (SQuAD 2.0 uses normalized substring/abstention checks; MBPP runs Python unit tests). Harder overlapping sub-domains remain future work.
+- **Security note (MBPP execution):** The evaluation scripts execute model-generated Python code via `subprocess`. Run them inside Google Colab or an isolated container.
+
 ## Companion Project
 
 - **`neural-net-modular-control`** — Unsupervised part discovery, discrete goal panels (`code 0 = 0`), and 2-level hierarchies across 2D grids, overlapping-skill transformers, and 8B LLMs.
